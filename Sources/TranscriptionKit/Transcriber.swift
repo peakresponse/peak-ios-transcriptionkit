@@ -64,10 +64,24 @@ public class Transcriber: NSObject, AVAudioPlayerDelegate, RecognizerDelegate, R
         }
     }
 
+    // keeps buffers in order on their way to the recognizer
+    private let bufferContinuation: AsyncStream<SendableAVAudioPCMBuffer>.Continuation
+
     public override init() {
+        let (stream, continuation) = AsyncStream.makeStream(of: SendableAVAudioPCMBuffer.self)
+        bufferContinuation = continuation
         super.init()
+        Task { [weak self] in
+            for await buffer in stream {
+                await self?.recognizer?.append(wrappedBuffer: buffer)
+            }
+        }
         recorder.delegate = self
         reset()
+    }
+
+    deinit {
+        bufferContinuation.finish()
     }
 
     public func reset() {
@@ -87,9 +101,11 @@ public class Transcriber: NSObject, AVAudioPlayerDelegate, RecognizerDelegate, R
         player?.volume = 1
     }
 
-    public func startPlayback() throws {
-        let audioSession = AVAudioSession.sharedInstance()
-        try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+    public func startPlayback() async throws {
+        // setCategory can block, so keep it off the main thread
+        try await Task.detached {
+            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        }.value
         if player == nil {
             try preparePlayback()
         }
@@ -168,9 +184,7 @@ public class Transcriber: NSObject, AVAudioPlayerDelegate, RecognizerDelegate, R
 
     public func recorderDidRecord(_ recorder: Recorder, wrappedBuffer: SendableAVAudioPCMBuffer, normalizedData: [Float], seconds: TimeInterval) {
         delegate?.transcriberDidRecord(self, seconds: seconds, data: normalizedData)
-        Task.detached {
-            await self.recognizer?.append(wrappedBuffer: wrappedBuffer)
-        }
+        bufferContinuation.yield(wrappedBuffer)
     }
 
     public func recorderDidFailToRecord(_ recorder: Recorder, error: any Error) {

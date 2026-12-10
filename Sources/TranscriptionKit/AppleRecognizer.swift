@@ -111,8 +111,13 @@ public actor AppleRecognizer: Recognizer {
 
     @MainActor public func stopTranscribing() {
         Task {
-            await stop()
+            await endAudio()
         }
+    }
+
+    // cleanup happens in the recognition callback once the final result arrives
+    private func endAudio() {
+        recognitionRequest?.endAudio()
     }
 
     private func stop() {

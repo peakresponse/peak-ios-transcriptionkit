@@ -112,11 +112,13 @@ class ViewController: UIViewController, TranscriberDelegate {
 
         playButton.isSelected = true
         timeLabel.text = nil
-        do {
-            try transcriber.startPlayback()
-        } catch {
-            present(error: error)
-            playButton.isSelected = false
+        Task {
+            do {
+                try await transcriber.startPlayback()
+            } catch {
+                present(error: error)
+                playButton.isSelected = false
+            }
         }
     }
 
